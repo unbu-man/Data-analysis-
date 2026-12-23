@@ -1,0 +1,9 @@
+__pycache__/
+.ipynb_checkpoints/
+.pytest_cache/
+.venv/
+*.pyc
+*.db
+chip-mong-group-financial-analysis/data/raw/
+chip-mong-group-financial-analysis/outputs/
+chip-mong-cement-streaming-analytics/outputs/
