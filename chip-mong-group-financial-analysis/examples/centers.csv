@@ -1,0 +1,4 @@
+profit_center,revenue,cogs,opex,operating_profit,operating_profit_budget,revenue_variance_fav,cogs_variance_fav,opex_variance_fav,operating_profit_variance,margin_pct
+Distribution,2267299.08,1655304.87,240981.64,371012.57,381934.56,-2828.92,1888.57,-9981.64,-10921.99,16.36
+Manufacturing,3002281.23,2403535.06,259994.74,338751.43,416860.67,-46176.37,-25738.13,-6194.74,-78109.24,11.28
+Retail,1631252.59,1090754.53,234378.49,306119.57,310101.6,9732.59,-4336.13,-9378.49,-3982.03,18.77

@@ -1,32 +1,80 @@
-"""Run: streamlit run src/dashboard.py"""
-import streamlit as st
-import pandas as pd
-from storage import connection
-from report import generate_report
+"""Refresh a consistent database snapshot every five seconds."""
 
-st.set_page_config(page_title="Synthetic Cement Operations",layout="wide")
-st.title("Cement operations — training dashboard")
-st.caption("Synthetic data only. Not Chip Mong Cement operational information.")
-db=connection()
-df=pd.read_sql_query("SELECT * FROM readings",db)
-if df.empty:
-    st.info("First run python src/offline_demo.py or start the Kafka producer and consumer.")
-else:
-    lines=sorted(df["line"].unique())
-    selected=st.multiselect("Production lines",lines,default=lines)
-    view=df[df.line.isin(selected)].copy()
-    total_tons=view.tonnes.sum();total_energy=view.energy_kwh.sum()
-    a,b,c=st.columns(3)
-    a.metric("Output (tonnes)",f"{total_tons:,.1f}")
-    b.metric("Energy intensity (kWh/tonne)",f"{total_energy/total_tons:.1f}" if total_tons else "N/A")
-    c.metric("Downtime (minutes)",f"{view.downtime_min.sum():,.0f}")
-    st.subheader("Energy intensity by line")
-    by_line=view.groupby("line")[["tonnes","energy_kwh"]].sum()
-    by_line["kwh_per_tonne"]=by_line.energy_kwh/by_line.tonnes.where(by_line.tonnes>0)
-    st.bar_chart(by_line["kwh_per_tonne"])
-    view["energy_per_tonne"]=view.energy_kwh/view.tonnes.where(view.tonnes>0)
-    st.subheader("Events to investigate — demonstration threshold >80 kWh/tonne")
-    st.dataframe(view.loc[view.energy_per_tonne>80,["event_id","event_ts","line","energy_per_tonne"]])
-    st.subheader("Manager recommendation")
-    st.markdown(generate_report(db))
-db.close()
+import pandas as pd
+import streamlit as st
+from report import brief, commercial, operations, snapshot
+from storage import connection
+
+st.set_page_config(page_title="Cement | Commercial review", layout="wide")
+st.title("Cement • weekly commercial review")
+st.caption(
+    "Training data only   /   Cambodia sales dates   /   Updates every 5 seconds"
+)
+
+
+@st.fragment(run_every=5)
+def refresh():
+    db = connection()
+    try:
+        r, s, n = snapshot(db)
+    finally:
+        db.close()
+    if r.empty and s.empty:
+        st.info("Waiting for data. Run the offline demo or the Kafka consumer.")
+        return
+    if len(s):
+        st.subheader("Sales performance")
+        region = st.selectbox("Region", ["All", "Central", "East", "West"])
+        week = st.selectbox("Week starting Monday", ["All", "2025-09-29", "2025-10-06"])
+        view = s.copy() if region == "All" else s[s.region == region].copy()
+        if week != "All":
+            d = pd.to_datetime(view.day) - pd.Timestamp(week)
+            view = view[d.dt.days.between(0, 6)]
+        if len(view):
+            a, b, c = st.columns(3)
+            a.metric("Sold", f"{view.sold_t.sum():,} t")
+            b.metric("Net sales", f"USD {view.net_usd.sum():,.0f}")
+            c.metric(
+                "Realized price", f"USD {view.net_usd.sum() / view.sold_t.sum():.2f}/t"
+            )
+            st.line_chart(
+                view.pivot_table(
+                    index="day", columns="region", values="net_usd", aggfunc="sum"
+                ),
+                y_label="USD",
+            )
+            st.dataframe(commercial(view).round(2))
+            st.download_button(
+                "Download filtered invoices", view.to_csv(index=False), "invoices.csv"
+            )
+        else:
+            st.info("No invoices for these filters.")
+    if len(r):
+        st.subheader("Production • separate hourly readings in UTC")
+        lines = st.multiselect(
+            "Lines", ["Line-A", "Line-B"], default=["Line-A", "Line-B"]
+        )
+        data = r[r.line.isin(lines)]
+        if len(data):
+            g, flags = operations(data)
+            st.dataframe(g.round(2))
+            st.line_chart(
+                data.assign(
+                    rate=data.energy_kwh / data.tonnes.where(data.tonnes > 0)
+                ).pivot(index="event_ts", columns="line", values="rate"),
+                y_label="kWh/t",
+            )
+            st.write("Review hours above 80 kWh/t or with no output")
+            st.dataframe(flags[["event_id", "line", "event_ts", "tonnes", "rate"]])
+        else:
+            st.info("Select a line with observations.")
+    st.divider()
+    st.caption(
+        "Full brief • all regions, weeks and lines, independent of the chart filters"
+    )
+    memo = brief(r, s, n)
+    st.markdown(memo)
+    st.download_button("Save management brief", memo, "manager_brief.md")
+
+
+refresh()
